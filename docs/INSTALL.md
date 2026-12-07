@@ -592,7 +592,12 @@ One-time effects, all automatic:
 - **API tokens** created without an expiry from now on expire after 90 days;
   existing tokens are unchanged. Creating or revoking a token needs a signed-in
   session (`POST`/`DELETE /api/tokens` refuse bearer tokens), and only admins
-  can pick a lifetime over 365 days.
+  can pick a lifetime over 365 days. Backup and restore, and creating, changing,
+  deactivating or SSO-unlinking user accounts, also need a signed-in session;
+  scripts that did these with a token now get a 403 (for scheduled backups use
+  the backup command on the server).
+- **Operator accounts.** On an install with more than one company, only an
+  instance operator can change, deactivate or SSO-unlink an operator's account.
 - **Usernames** must be unique across companies for new accounts; existing
   duplicates keep working.
 - **Ownership (bare-metal).** The code and venv now belong to root (§3) and

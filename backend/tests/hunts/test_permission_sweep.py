@@ -79,6 +79,12 @@ SESSION_ONLY = {  # need a browser session, not a bearer token
     ("POST", "/api/auth/change-password"),
     ("POST", "/api/tokens"), ("DELETE", "/api/tokens/{token_id}"),  # R2SEC-1: tokens can't mint tokens
     ("POST", "/api/auth/start-fresh"),  # wipes the instance: interactive sign-in + password only
+    # Every company + password hashes out, or all of it replaced: no API tokens
+    # (test_operator_account_guard.py pins the token refusal).
+    ("GET", "/api/backup/info"), ("POST", "/api/backup/download"), ("POST", "/api/backup/restore"),
+    # A token that can set a password or make an admin can sign in as them.
+    ("POST", "/api/users"), ("PATCH", "/api/users/{user_id}"),
+    ("DELETE", "/api/users/{user_id}"), ("DELETE", "/api/users/{user_id}/sso"),
 }
 
 _PW_HASH: list[str] = []

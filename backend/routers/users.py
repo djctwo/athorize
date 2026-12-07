@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db
+from models.organization import Organization
 from models.user import User
 from models.session import UserSession
 from schemas import UserCreate, UserUpdate, UserOut
@@ -10,9 +11,27 @@ from services.auth import hash_password
 from services.password_policy import validate_password
 from services import audit as audit_svc
 from services import api_token as api_token_svc
-from dependencies import get_current_user, require_role, ROLE_HIERARCHY
+from dependencies import get_current_user, require_role, require_session_for_accounts, ROLE_HIERARCHY
 
 router = APIRouter()
+
+
+def _require_may_manage(db: Session, actor: User, target: User) -> None:
+    """Only an instance operator may change an operator's account: a password
+    reset, a new email, a role change, a deactivation or an SSO unlink on that
+    account is a takeover of every company in the hands of a company admin.
+    The stored flag is read (never an in-memory value), and one's own account
+    is not "managing" anyone. On a single-company install every admin already
+    is the instance admin (see routers/backup.require_instance_operator), so
+    they can still remove an operator who has left."""
+    if target.id == actor.id or actor.is_operator:
+        return
+    if db.query(Organization.id).limit(2).count() <= 1:
+        return
+    stored_operator = db.query(User.is_operator).filter(User.id == target.id).scalar()
+    if stored_operator:
+        raise HTTPException(403, "Only an instance operator can change an operator's account. "
+                                 "Ask the instance operator to make this change.")
 
 
 def _require_unique_email(db: Session, organization_id: int, email: str | None, exclude_id: int | None = None) -> None:
@@ -91,7 +110,7 @@ def assignable_users(
     return [{"id": u.id, "display_name": u.display_name or u.username, "username": u.username} for u in rows]
 
 
-@router.post("", response_model=UserOut)
+@router.post("", response_model=UserOut, dependencies=[Depends(require_session_for_accounts)])
 def create_user(req: UserCreate, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
     if req.role not in ROLE_HIERARCHY:
         raise HTTPException(422, f"Invalid role: {req.role}")
@@ -123,11 +142,12 @@ def create_user(req: UserCreate, user: User = Depends(require_role("admin")), db
     return new_user
 
 
-@router.patch("/{user_id}", response_model=UserOut)
+@router.patch("/{user_id}", response_model=UserOut, dependencies=[Depends(require_session_for_accounts)])
 def update_user(user_id: int, req: UserUpdate, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
     target = db.query(User).filter(User.id == user_id, User.organization_id == user.organization_id).first()
     if not target:
         raise HTTPException(404, "User not found")
+    _require_may_manage(db, user, target)
 
     changes = req.model_dump(exclude_unset=True)
     if "role" in changes and changes["role"] not in ROLE_HIERARCHY:
@@ -169,11 +189,12 @@ def update_user(user_id: int, req: UserUpdate, user: User = Depends(require_role
     return target
 
 
-@router.delete("/{user_id}")
+@router.delete("/{user_id}", dependencies=[Depends(require_session_for_accounts)])
 def deactivate_user(user_id: int, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
     target = db.query(User).filter(User.id == user_id, User.organization_id == user.organization_id).first()
     if not target:
         raise HTTPException(404, "User not found")
+    _require_may_manage(db, user, target)
     if target.id == user.id:
         raise HTTPException(400, "Cannot deactivate yourself")
     target.is_active = False
@@ -188,7 +209,7 @@ def deactivate_user(user_id: int, user: User = Depends(require_role("admin")), d
     return {"ok": True}
 
 
-@router.delete("/{user_id}/sso")
+@router.delete("/{user_id}/sso", dependencies=[Depends(require_session_for_accounts)])
 def unlink_sso(user_id: int, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
     """Remove the SSO identity bound to this account (wrong person linked, or
     the IdP account changed). The user is signed out and their API tokens are
@@ -196,6 +217,7 @@ def unlink_sso(user_id: int, user: User = Depends(require_role("admin")), db: Se
     target = db.query(User).filter(User.id == user_id, User.organization_id == user.organization_id).first()
     if not target:
         raise HTTPException(404, "User not found")
+    _require_may_manage(db, user, target)
     if not target.oidc_subject:
         raise HTTPException(409, "This user has no SSO link")
     _unbind_sso(target)

@@ -110,6 +110,14 @@ def get_current_session(request: Request, db: Session = Depends(get_db)) -> User
     return session
 
 
+def require_session_for_accounts(request: Request, user: User = Depends(get_current_user)) -> None:
+    """Managing accounts needs an interactive session. A token that could set a
+    password or create an admin could then sign in and do everything tokens are
+    refused (backup, restore, new tokens), so the refusal has to start here."""
+    if request.headers.get("authorization", "").lower().startswith("bearer "):
+        raise HTTPException(403, "API tokens cannot manage user accounts. Sign in to do this.")
+
+
 def require_session_user(request: Request, user: User = Depends(get_current_user)) -> User:
     """The caller, only when signed in interactively (session cookie). Token
     management refuses bearer tokens: a token that could mint tokens would

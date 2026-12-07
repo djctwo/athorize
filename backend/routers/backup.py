@@ -12,7 +12,7 @@ CSRF, and it keeps a timestamped rollback copy of what it replaced.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -30,9 +30,15 @@ _MAX_RESTORE_BYTES = backup_svc.MAX_RESTORE_UPLOAD_BYTES
 
 
 def require_instance_operator(
+    request: Request,
     user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> User:
+    # A backup holds every company (password hashes included) and a restore
+    # replaces all of them: that needs an interactive session, never an API
+    # token, so a leaked or forgotten token can't dump or overwrite the instance.
+    if request.headers.get("authorization", "").lower().startswith("bearer "):
+        raise HTTPException(403, "API tokens cannot back up or restore. Sign in to do this.")
     if user.is_operator:
         return user
     if db.query(Organization.id).limit(2).count() <= 1:
