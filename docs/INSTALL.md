@@ -252,7 +252,7 @@ WantedBy=multi-user.target
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now athorize-universal
-curl -s http://127.0.0.1:8001/api/health     # → {"status":"ok","version":"1.0.0"}
+curl -s http://127.0.0.1:8001/api/health     # → {"status":"ok","version":"1.0.1"}
 ```
 
 Notes:
@@ -793,7 +793,7 @@ docker compose start athorize
 ```
 
 **Pre-built images.** Each release publishes a multi-arch image (amd64 and
-arm64) to `ghcr.io/djctwo/athorize`, tagged with the version (`1.0.0`, `1.0`)
+arm64) to `ghcr.io/djctwo/athorize`, tagged with the version (`1.0.1`, `1.0`)
 and `latest`. To run one instead of building from source, set the image in the
 `.env` file next to `docker-compose.yml` (14d), then pull and start:
 
